@@ -12,7 +12,7 @@ type AuthState = {
   user: User | null;
   role: Role;
   ready: boolean;
-  login: (email: string, password: string) => Promise<void>;
+  login: (email: string, password: string, role?: Exclude<Role, "guest">) => Promise<void>;
   register: (input: RegisterInput) => Promise<void>;
   logout: () => Promise<void>;
   setSession: (session: Session) => void;
@@ -50,7 +50,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ready,
     setSession,
     setUser,
-    login: async (email, password) => setSession(await postJSON<Session>("/api/auth/login", { email, password })),
+    login: async (email, password, role) => setSession(await postJSON<Session>("/api/auth/login", { email, password, role })),
     register: async (input) => setSession(await postJSON<Session>("/api/auth/register", input)),
     logout: async () => {
       try { await postJSON("/api/auth/logout", {}); } catch { /* déjà déconnecté côté serveur */ }

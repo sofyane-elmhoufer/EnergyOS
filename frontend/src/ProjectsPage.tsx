@@ -1,34 +1,29 @@
 // Suivi des dossiers clients : commercial (contact, acceptation, planification de la visite), administrateur (tout).
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Briefcase, CalendarClock, CheckCircle2, Download, Mail, MapPin, Phone, Search, Trash2 } from "lucide-react";
+import { Briefcase, ChevronDown, ClipboardList, Download, Mail, Phone, Search, Trash2 } from "lucide-react";
 import { deleteJSON, getJSON, patchJSON } from "./api";
 import { useAuth } from "./auth";
 import { StatusBadge } from "./MySpace";
-import { day, downloadProjectDevis, mapsLink, visitLabel, type Project } from "./projects";
+import ProjectFile from "./ProjectFile";
+import { day, downloadProjectDevis, type Project } from "./projects";
 import { PROJECT_STATUS } from "./roles";
 import { fmt, formatPayback } from "./simulation";
 
-// « Installation planifiée » s'obtient en planifiant la visite (technicien + date) ; « Installé » est confirmé par le technicien.
+// « Étude planifiée » et « Installation planifiée » s'obtiennent en planifiant l'intervention dans la fiche ;
+// « Étude réalisée » et « Installé » sont confirmés par le technicien.
 const STATUS_RIGHTS: Record<string, string[]> = {
-  commercial: ["new", "contacted", "won", "lost"],
+  commercial: ["new", "contacted", "study_done", "won", "lost"],
   admin: Object.keys(PROJECT_STATUS),
 };
 const cardClass = "rounded-3xl border border-gray-100 bg-white p-6 shadow-sm";
 const smallInput = "w-full rounded-lg border border-gray-200 bg-white px-2 py-2 text-sm text-gray-700 outline-none focus:border-blue-500";
 
-function ProjectCard({ project, role, technicians, onChange, onDelete }: {
-  project: Project; role: string; technicians: { id: number; name: string }[]; onChange: (p: Project) => void; onDelete: (id: number) => void;
+function ProjectCard({ project, role, technicians, onChange, onDelete, onReload }: {
+  project: Project; role: string; technicians: { id: number; name: string }[]; onChange: (p: Project) => void; onDelete: (id: number) => void; onReload: () => void;
 }) {
+  const [open, setOpen] = useState(false);
   const [note, setNote] = useState(project.note ?? "");
   const [error, setError] = useState("");
-  const [visit, setVisit] = useState({
-    technician_id: project.technician_id ?? 0,
-    visit_at: project.visit_at ?? "",
-    site_address: project.site_address || project.client_address || "",
-  });
-  const planning = ["won", "scheduled", "installed"].includes(project.status);
-  const visitChanged = visit.technician_id !== (project.technician_id ?? 0) || visit.visit_at !== (project.visit_at ?? "")
-    || visit.site_address !== (project.site_address || project.client_address || "");
   const allowed = STATUS_RIGHTS[role] ?? [];
   const statuses = allowed.includes(project.status) ? allowed : [project.status, ...allowed];
 
@@ -49,7 +44,12 @@ function ProjectCard({ project, role, technicians, onChange, onDelete }: {
             {project.client_phone && <a href={`tel:${project.client_phone}`} className="inline-flex items-center gap-1 hover:text-blue-600"><Phone size={12} /> {project.client_phone}</a>}
           </p>
         </div>
-        <StatusBadge status={project.status} />
+        <span className="flex flex-wrap items-center gap-2">
+          {project.study_requested_at && ["new", "contacted"].includes(project.status) && (
+            <span className="inline-flex items-center gap-1 rounded-full bg-blue-600 px-2.5 py-1 text-xs font-medium text-white"><ClipboardList size={12} /> Demande d'étude gratuite</span>
+          )}
+          <StatusBadge status={project.status} />
+        </span>
       </div>
 
       <dl className="mt-4 grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
@@ -74,46 +74,11 @@ function ProjectCard({ project, role, technicians, onChange, onDelete }: {
         </label>
       </div>
 
-      {planning ? (
-        <div className="mt-4 rounded-2xl bg-gray-50 p-4">
-          <p className="mb-3 flex items-center gap-2 text-sm font-semibold"><CalendarClock size={16} className="text-blue-600" />
-            {project.status === "installed" ? "Installation réalisée" : project.status === "scheduled" ? `Visite planifiée : ${visitLabel(project.visit_at)}` : "Planifier la visite d'installation"}</p>
-          {project.status === "installed" ? (
-            <div className="space-y-1 text-sm text-gray-600">
-              <p className="flex items-center gap-2"><CheckCircle2 size={15} className="text-emerald-600" /> Par {project.technician_name ?? "—"}{project.installed_at && `, le ${day(project.installed_at)}`}</p>
-              {project.report && <p className="rounded-xl bg-white p-3"><strong>Compte rendu :</strong> {project.report}</p>}
-            </div>
-          ) : (
-            <>
-              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_2fr]">
-                <label className="text-xs text-gray-500">Technicien
-                  <select className={`${smallInput} mt-1`} value={visit.technician_id} onChange={(e) => setVisit({ ...visit, technician_id: Number(e.target.value) })}>
-                    <option value={0}>Choisir…</option>
-                    {technicians.map((t) => <option key={t.id} value={t.id}>{t.name}</option>)}
-                  </select>
-                </label>
-                <label className="text-xs text-gray-500">Date et heure
-                  <input type="datetime-local" className={`${smallInput} mt-1`} value={visit.visit_at} onChange={(e) => setVisit({ ...visit, visit_at: e.target.value })} />
-                </label>
-                <label className="text-xs text-gray-500">Adresse d'intervention
-                  <input className={`${smallInput} mt-1`} maxLength={200} value={visit.site_address} placeholder="N°, rue, quartier, ville"
-                    onChange={(e) => setVisit({ ...visit, site_address: e.target.value })} />
-                </label>
-              </div>
-              <div className="mt-3 flex flex-wrap items-center gap-3">
-                <button type="button" disabled={!visitChanged || !visit.technician_id || !visit.visit_at}
-                  onClick={() => save({ technician_id: visit.technician_id, visit_at: visit.visit_at, site_address: visit.site_address.trim() })}
-                  className="rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-40">
-                  {project.status === "scheduled" ? "Modifier la visite" : "Planifier la visite"}</button>
-                {visit.site_address && <a href={mapsLink(visit.site_address)} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-blue-600"><MapPin size={12} /> Voir sur la carte</a>}
-                <span className="text-xs text-gray-400">Le technicien voit la visite dans « Mes visites » avec l'adresse, l'horaire, le matériel et vos consignes.</span>
-              </div>
-            </>
-          )}
-        </div>
-      ) : (
-        <p className="mt-3 text-xs text-gray-400">Passez le dossier en « Accepté » pour planifier la visite d'installation.</p>
-      )}
+      <button type="button" onClick={() => setOpen((v) => !v)}
+        className="mt-4 inline-flex items-center gap-2 rounded-xl bg-blue-50 px-4 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-100">
+        <ChevronDown size={16} className={`transition ${open ? "rotate-180" : ""}`} /> {open ? "Fermer la fiche" : "Ouvrir la fiche : appels, rendez-vous, interventions, assistance"}
+      </button>
+      {open && <ProjectFile projectId={project.id} technicians={technicians} onProjectChange={onReload} />}
       <div className="mt-3 flex items-center justify-between gap-3">
         {error ? <p role="alert" className="text-xs text-red-600">{error}</p> : <span />}
         <div className="flex items-center gap-4">
@@ -153,7 +118,8 @@ export default function ProjectsPage() {
   }, [projects]);
   const visibleStatuses = Object.keys(PROJECT_STATUS);
   const shown = (projects ?? []).filter((p) => {
-    if (filter !== "all" && p.status !== filter) return false;
+    if (filter === "requests") { if (!(p.study_requested_at && ["new", "contacted"].includes(p.status))) return false; }
+    else if (filter !== "all" && p.status !== filter) return false;
     const q = query.trim().toLowerCase();
     return !q || [p.client_name, p.client_email, p.client_company, p.reference, p.summary.city_label].some((v) => v.toLowerCase().includes(q));
   });
@@ -163,10 +129,15 @@ export default function ProjectsPage() {
     <div className="space-y-6">
       <p className="flex items-center gap-2 text-sm text-gray-500">
         <Briefcase size={16} className="text-blue-600" />
-        Chaque simulation enregistrée par un client crée un dossier : contactez le client, passez-le en « Accepté », puis planifiez la visite (technicien, date, heure, adresse).
+        Chaque simulation enregistrée crée un dossier. Appelez le client, planifiez l'étude gratuite avec un technicien, puis l'installation une fois le devis accepté. Tout se fait dans la fiche du dossier.
       </p>
 
-      <div className="grid gap-4 sm:grid-cols-3 xl:grid-cols-6">
+      <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-5">
+        <button type="button" onClick={() => setFilter(filter === "requests" ? "all" : "requests")}
+          className={`rounded-2xl border p-4 text-left transition ${filter === "requests" ? "border-blue-600 bg-blue-600 text-white" : "border-blue-100 bg-blue-50 hover:shadow-sm"}`}>
+          <p className={`text-xs ${filter === "requests" ? "text-blue-100" : "text-blue-700"}`}>Demandes d'étude à traiter</p>
+          <p className="mt-1 text-2xl font-semibold">{(projects ?? []).filter((p) => p.study_requested_at && ["new", "contacted"].includes(p.status)).length}</p>
+        </button>
         {visibleStatuses.map((st) => (
           <button key={st} type="button" onClick={() => setFilter(filter === st ? "all" : st)}
             className={`rounded-2xl border p-4 text-left transition ${filter === st ? "border-blue-600 bg-blue-50" : "border-gray-100 bg-white hover:shadow-sm"}`}>
@@ -190,7 +161,7 @@ export default function ProjectsPage() {
         {projects && shown.length === 0 && <p className="text-sm text-gray-500">Aucun dossier{filter !== "all" ? " avec ce statut" : ""}.</p>}
         <div className="space-y-4">
           {shown.map((p) => (
-            <ProjectCard key={p.id} project={p} role={role} technicians={technicians}
+            <ProjectCard key={p.id} project={p} role={role} technicians={technicians} onReload={load}
               onDelete={(id) => setProjects((list) => (list ?? []).filter((x) => x.id !== id))}
               onChange={(updated) => setProjects((list) => (list ?? []).map((x) => (x.id === updated.id ? updated : x)))} />
           ))}

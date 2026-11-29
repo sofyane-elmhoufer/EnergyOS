@@ -43,9 +43,11 @@ def login(email: str, password: str = PASSWORD) -> str:
 assert client.get("/api/analytics/kpis").status_code == 200
 assert client.post("/api/simulation/estimate", json=SIMULATION).status_code == 200
 assert client.post("/api/agent/chat", json={"question": "test"}).status_code == 401
-for path in ("/api/status", "/api/users", "/api/users/clients", "/api/projects", "/api/projects/mine", "/api/datasets",
-             "/api/analytics/alerts", "/api/analytics/forecast", "/api/analytics/filters"):
+for path in ("/api/status", "/api/users", "/api/users/clients", "/api/projects", "/api/projects/mine", "/api/datasets"):
     assert client.get(path).status_code == 401, path
+# Vitrine « Démo ENSA Fès » : analyses, alertes et prévisions consultables par tous, en lecture seule.
+for path in ("/api/analytics/alerts?limit=1", "/api/analytics/forecast", "/api/analytics/filters"):
+    assert client.get(path).status_code == 200, path
 print("OK invité")
 
 # --- Comptes du personnel créés « par l'administrateur » (ici directement en base)
@@ -76,10 +78,12 @@ assert client.post("/api/projects/mine", json={"reference": "DEV-20261127-ABC123
 assert len(client.get("/api/projects/mine", headers=auth(client_t)).json()) == 1
 assert client.get("/api/projects", headers=auth(client_t)).status_code == 403
 assert client.post("/api/projects/mine", json={"reference": "DEV-20261127-ABC124", "simulation": SIMULATION}, headers=auth(com_t)).status_code == 403
-# Le client n'a pas accès aux données internes du campus ni à l'agent du campus
-for path in ("/api/analytics/alerts", "/api/analytics/forecast", "/api/users/clients"):
-    assert client.get(path, headers=auth(client_t)).status_code == 403, path
-assert client.post("/api/agent/chat", json={"question": "test"}, headers=auth(client_t)).status_code == 403
+# Le client n'a pas accès aux données de l'équipe ; il consulte la vitrine ENSA et peut interroger l'agent
+# (quota quotidien ; ici aucune clé Groq n'est configurée, d'où 503 et non 403).
+assert client.get("/api/users/clients", headers=auth(client_t)).status_code == 403
+for path in ("/api/analytics/alerts?limit=1", "/api/analytics/forecast"):
+    assert client.get(path, headers=auth(client_t)).status_code == 200, path
+assert client.post("/api/agent/chat", json={"question": "test"}, headers=auth(client_t)).status_code == 503
 print("OK espace client")
 
 # --- Commercial : voit tous les dossiers, contacte, accepte, affecte un technicien
@@ -93,7 +97,7 @@ assert client.get("/api/users", headers=auth(com_t)).status_code == 403
 assert len(client.get("/api/users/technicians", headers=auth(com_t)).json()) == 1
 clients = client.get("/api/users/clients", headers=auth(com_t)).json()
 assert len(clients) == 1 and clients[0]["projects"] == 1 and clients[0]["best_yearly_saving"] > 0
-assert client.get("/api/analytics/alerts", headers=auth(com_t)).status_code == 403
+assert client.get("/api/analytics/alerts?limit=1", headers=auth(com_t)).status_code == 200  # vitrine ouverte à tous
 assert clients[0]["last_simulation"]["reference"] == "DEV-20261127-ABC123"
 assert client.patch("/api/auth/me", json={"address": "5 avenue Test, Fès"}, headers=auth(client_t)).json()["address"] == "5 avenue Test, Fès"
 client_id = clients[0]["id"]

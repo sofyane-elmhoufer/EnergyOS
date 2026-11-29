@@ -131,6 +131,8 @@ def update_project(project_id: int, payload: ProjectUpdate, request: Request, us
         raise HTTPException(400, "Pour planifier, indiquez le technicien et la date de visite.")
     if changes.get("status") == "installed" and project["status"] != "installed":
         changes["installed_at"] = user_store.now()
+    if changes.get("status") == "won" and not project.get("won_at"):
+        changes["won_at"] = user_store.now()  # date de signature : compte de résultat mensuel
     updated = user_store.update_project(project_id, **changes)
     if role == TECHNICIEN:
         updated = _for_technician(updated)

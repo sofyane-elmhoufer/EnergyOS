@@ -2,6 +2,7 @@ import { useEffect, useState, type ComponentType } from "react";
 import {
   Activity, AlertTriangle, BarChart3, Bot, Briefcase, FileText, Gauge, Home, LayoutDashboard, LogIn, LogOut,
   History, Settings, ShieldCheck, UserRound, Users, Wrench, RotateCcw, SlidersHorizontal, Calculator, TrendingUp,
+  CalendarDays, PiggyBank, Sparkles, ArrowRight, Building2,
 } from "lucide-react";
 import {
   ResponsiveContainer, LineChart, Line, CartesianGrid, XAxis, YAxis,
@@ -19,7 +20,10 @@ import { useAuth } from './auth';
 import { ROLE_LABELS, type Role } from './roles';
 import { LogoMark } from './Logo';
 import WelcomePage from './WelcomePage';
-import { MyQuotes, ProfileForms } from './MySpace';
+import { ProfileForms } from './MySpace';
+import ClientProjects from './ClientProjects';
+import AgendaPage from './AgendaPage';
+import FinancePage from './FinancePage';
 import ClientsPage from './ClientsPage';
 import AuditPage from './AuditPage';
 import AdvisorPage from './AdvisorPage';
@@ -61,30 +65,34 @@ type Selection = {
 const emptySelection: Selection = {
   building: "", floor: "", room: "", start_date: "", end_date: "",
 };
-type NavItem = { name: string; label?: string; icon: ComponentType<{ size?: number }>; roles: Role[] };
+type NavItem = { name: string; label?: string; icon: ComponentType<{ size?: number }>; roles: Role[]; section: string };
 const STAFF: Role[] = ["commercial", "technicien", "admin"];
-const CAMPUS: Role[] = ["technicien", "admin"];
+const EVERYONE: Role[] = ["guest", "client", ...STAFF];
+const DEMO = "Démo ENSA Fès";
 // Deux interfaces : « Espace client » (invité, client) et « Administration » (commercial, technicien, administrateur).
+// La « Démo ENSA Fès » (étude réelle du campus) sert de vitrine pour tous les profils.
 // Chaque profil ne voit que ses pages ; le serveur vérifie aussi chaque accès.
 const navigation: NavItem[] = [
-  { name: "Tableau de bord", icon: Gauge, roles: ["client", ...STAFF] },
-  { name: "Overview", label: "Accueil", icon: Home, roles: ["guest"] },
-  { name: "Simulation", icon: Calculator, roles: ["guest", "client", "commercial", "admin"] },
-  { name: "Mes devis", icon: FileText, roles: ["client"] },
-  { name: "Conseiller IA", icon: Bot, roles: ["client"] },
-  { name: "Dossiers clients", icon: Briefcase, roles: ["commercial", "admin"] },
-  { name: "Clients", icon: Users, roles: ["commercial", "admin"] },
-  { name: "Mes visites", icon: Wrench, roles: ["technicien"] },
-  { name: "Campus", icon: LayoutDashboard, roles: CAMPUS },
-  { name: "Energy Analytics", icon: BarChart3, roles: CAMPUS },
-  { name: "Alertes & Gaspillage", icon: AlertTriangle, roles: CAMPUS },
-  { name: "Prévisions", icon: TrendingUp, roles: CAMPUS },
-  { name: "AI Energy Agent", icon: Bot, roles: CAMPUS },
-  { name: "Utilisateurs", icon: ShieldCheck, roles: ["admin"] },
-  { name: "Journal d'activité", icon: History, roles: ["admin"] },
+  { name: "Overview", label: "Accueil", icon: Home, roles: ["guest"], section: "" },
+  { name: "Tableau de bord", icon: Gauge, roles: ["client", ...STAFF], section: "" },
+  { name: "Simulation", icon: Calculator, roles: ["guest", "client", "commercial", "admin"], section: "" },
+  { name: "Mes devis", label: "Mes projets", icon: FileText, roles: ["client"], section: "" },
+  { name: "Conseiller IA", icon: Bot, roles: ["client"], section: "" },
+  { name: "Dossiers clients", icon: Briefcase, roles: ["commercial", "admin"], section: "" },
+  { name: "Agenda", label: "Agenda & relances", icon: CalendarDays, roles: ["commercial", "admin"], section: "" },
+  { name: "Clients", icon: Users, roles: ["commercial", "admin"], section: "" },
+  { name: "Mes visites", label: "Mes interventions", icon: Wrench, roles: ["technicien"], section: "" },
+  { name: "Finances", label: "Finances & avancement", icon: PiggyBank, roles: ["admin"], section: "" },
+  { name: "Utilisateurs", icon: ShieldCheck, roles: ["admin"], section: "" },
+  { name: "Journal d'activité", icon: History, roles: ["admin"], section: "" },
+  { name: "Campus", label: "Étude ENSA Fès", icon: LayoutDashboard, roles: EVERYONE, section: DEMO },
+  { name: "Energy Analytics", icon: BarChart3, roles: EVERYONE, section: DEMO },
+  { name: "Alertes & Gaspillage", icon: AlertTriangle, roles: EVERYONE, section: DEMO },
+  { name: "Prévisions", icon: TrendingUp, roles: EVERYONE, section: DEMO },
+  { name: "AI Energy Agent", label: "Agent IA", icon: Bot, roles: EVERYONE, section: DEMO },
   // Client : son compte (profil, mot de passe) est dans « Paramètres ».
-  { name: "Mon compte", icon: UserRound, roles: STAFF },
-  { name: "Settings", label: "Paramètres", icon: Settings, roles: ["guest", "client", ...STAFF] },
+  { name: "Mon compte", icon: UserRound, roles: STAFF, section: "Compte" },
+  { name: "Settings", label: "Paramètres", icon: Settings, roles: EVERYONE, section: "Compte" },
 ];
 const GUEST_KEY = "ensa-energyos-guest";
 const HOME: Record<Role, string> = {
@@ -294,6 +302,43 @@ function EnergyAnalytics() {
   );
 }
 
+// Accueil de l'invité : l'étude de l'ENSA Fès présentée comme preuve de ce que le client obtiendra.
+function ShowcaseHome({ go, onSignIn }: { go: (page: string) => void; onSignIn: () => void }) {
+  const tiles = [
+    { page: "Campus", icon: LayoutDashboard, title: "Consommation avec et sans Shelly", text: "43 salles, 314 lampes, 21 jours de mesures comparées." },
+    { page: "Alertes & Gaspillage", icon: AlertTriangle, title: "Alertes de gaspillage", text: "Lampes oubliées à midi, le soir et le week-end, salle par salle." },
+    { page: "Prévisions", icon: TrendingUp, title: "Prévisions", text: "Consommation et économies projetées sur le mois et l'année." },
+    { page: "AI Energy Agent", icon: Bot, title: "Agent IA", text: "Questions en français, réponses chiffrées et graphiques." },
+  ];
+  return (
+    <div className="space-y-6">
+      <section className="overflow-hidden rounded-3xl bg-gradient-to-br from-blue-600 to-blue-800 p-8 text-white shadow-sm">
+        <p className="mb-2 inline-flex items-center gap-2 rounded-full bg-white/15 px-3 py-1 text-xs"><Building2 size={13} /> Étude réalisée à l'ENSA Fès</p>
+        <h3 className="max-w-2xl text-2xl font-semibold leading-tight">31 % d'électricité économisée sur l'éclairage d'un campus réel, grâce aux modules Shelly.</h3>
+        <p className="mt-3 max-w-2xl text-sm text-white/80">
+          Voici exactement les outils dont vous disposerez pour votre maison, votre hôtel ou votre établissement :
+          suivi de consommation, alertes de gaspillage, prévisions et agent IA. Explorez la démonstration, puis simulez vos propres économies.
+        </p>
+        <div className="mt-6 flex flex-wrap gap-3">
+          <button type="button" onClick={() => go("Simulation")} className="inline-flex items-center gap-2 rounded-xl bg-white px-5 py-2.5 text-sm font-semibold text-blue-700 hover:bg-blue-50"><Calculator size={16} /> Simuler mes économies</button>
+          <button type="button" onClick={onSignIn} className="inline-flex items-center gap-2 rounded-xl border border-white/50 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/10"><Sparkles size={16} /> Créer mon espace client</button>
+        </div>
+      </section>
+      <div className="grid gap-5 sm:grid-cols-2">
+        {tiles.map(({ page, icon: Icon, title, text }) => (
+          <button key={page} type="button" onClick={() => go(page)} className="group rounded-3xl border border-gray-100 bg-white p-6 text-left shadow-sm transition hover:shadow-md">
+            <span className="inline-flex rounded-2xl bg-blue-50 p-3 text-blue-600"><Icon size={20} /></span>
+            <p className="mt-4 font-semibold">{title}</p>
+            <p className="mt-1 text-sm text-gray-500">{text}</p>
+            <p className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-blue-600">Voir la démonstration <ArrowRight size={14} className="transition group-hover:translate-x-1" /></p>
+          </button>
+        ))}
+      </div>
+      <p className="text-center text-xs text-gray-400">Données de l'étude ENSA Fès : mesures simulées à partir de l'inventaire réel des salles (modules Shelly non encore connectés).</p>
+    </div>
+  );
+}
+
 function App() {
   const { user, role, ready, logout } = useAuth();
   const [page, setPage] = useState(() => getSettings().startPage);
@@ -323,14 +368,17 @@ function App() {
       {current.name === "Tableau de bord" && role === "commercial" && <CommercialDashboard go={setPage} />}
       {current.name === "Tableau de bord" && role === "technicien" && <TechnicienDashboard go={setPage} />}
       {current.name === "Tableau de bord" && role === "admin" && <AdminDashboard go={setPage} />}
-      {(current.name === "Overview" || current.name === "Campus") && <DataView selection={emptySelection} />}
+      {current.name === "Overview" && <ShowcaseHome go={setPage} onSignIn={() => chooseGuest(false)} />}
+      {current.name === "Campus" && <DataView selection={emptySelection} />}
       {current.name === "Energy Analytics" && <EnergyAnalytics />}
-      {current.name === "AI Energy Agent" && <AIEnergyAgent />}
+      {current.name === "AI Energy Agent" && <AIEnergyAgent onSignIn={() => chooseGuest(false)} />}
       {current.name === "Simulation" && <ClientSpace />}
       {current.name === "Alertes & Gaspillage" && <WasteAlerts />}
       {current.name === "Prévisions" && <Forecast />}
       {current.name === "Settings" && <SettingsPage />}
-      {current.name === "Mes devis" && <MyQuotes onSimulate={() => setPage("Simulation")} />}
+      {current.name === "Mes devis" && <ClientProjects onSimulate={() => setPage("Simulation")} />}
+      {current.name === "Agenda" && <AgendaPage />}
+      {current.name === "Finances" && <FinancePage />}
       {current.name === "Conseiller IA" && <AdvisorPage onSimulate={() => setPage("Simulation")} />}
       {current.name === "Dossiers clients" && <ProjectsPage />}
       {current.name === "Mes visites" && <TechnicianVisits />}
@@ -363,11 +411,16 @@ function App() {
               <p className="text-[11px] uppercase tracking-widest text-gray-500">Administration</p></div>
           </div>
           <nav className="flex-1 space-y-1 overflow-y-auto">
-            {items.map(({ name, label, icon: Icon }) => (
-              <button key={name} onClick={() => setPage(name)}
-                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${current.name === name ? "bg-blue-600 font-semibold text-white" : "hover:bg-white/5 hover:text-white"}`}>
-                <Icon size={17} />{label ?? name}
-              </button>
+            {items.map(({ name, label, icon: Icon, section }, index) => (
+              <div key={name}>
+                {section && section !== items[index - 1]?.section && (
+                  <p className="mb-1 mt-4 px-3 text-[11px] font-semibold uppercase tracking-widest text-gray-500">{section}</p>
+                )}
+                <button onClick={() => setPage(name)}
+                  className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${current.name === name ? "bg-blue-600 font-semibold text-white" : "hover:bg-white/5 hover:text-white"}`}>
+                  <Icon size={17} />{label ?? name}
+                </button>
+              </div>
             ))}
           </nav>
           <div className="mt-4 rounded-xl bg-white/5 p-3">
@@ -405,11 +458,16 @@ function App() {
             <p className="text-[11px] uppercase tracking-widest text-gray-400">Espace client</p></div>
         </div>
         <nav className="flex-1 space-y-1 overflow-y-auto">
-          {items.map(({ name, label, icon: Icon }) => (
-            <button key={name} onClick={() => setPage(name)}
-              className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${current.name === name ? "bg-blue-50 font-semibold text-blue-600" : "text-gray-500 hover:bg-gray-100"}`}>
-              <Icon size={17} />{label ?? name}
-            </button>
+          {items.map(({ name, label, icon: Icon, section }, index) => (
+            <div key={name}>
+              {section && section !== items[index - 1]?.section && (
+                <p className="mb-1 mt-4 px-3 text-[11px] font-semibold uppercase tracking-widest text-gray-400">{section}</p>
+              )}
+              <button onClick={() => setPage(name)}
+                className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm transition ${current.name === name ? "bg-blue-50 font-semibold text-blue-600" : "text-gray-500 hover:bg-gray-100"}`}>
+                <Icon size={17} />{label ?? name}
+              </button>
+            </div>
           ))}
         </nav>
         {user ? (

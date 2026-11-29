@@ -23,7 +23,7 @@ const MAX_FILE_MB = 8;
 const ACCEPT = ".xlsx,.csv,.docx,.png,.jpg,.jpeg,.webp";
 const MAX_QUESTION = 1000;
 
-function ChartView({ chart }: { chart: AgentChart }) {
+export function ChartView({ chart }: { chart: AgentChart }) {
   const Chart = chart.type === "line" ? LineChart : BarChart;
   return (
     <div className="mt-3 rounded-xl border border-gray-100 bg-white p-3">
@@ -48,7 +48,7 @@ function ChartView({ chart }: { chart: AgentChart }) {
   );
 }
 
-function Markdown({ text }: { text: string }) {
+export function Markdown({ text }: { text: string }) {
   // react-markdown n'interprète pas le HTML brut et neutralise les liens javascript: (pas de XSS).
   return (
     <ReactMarkdown

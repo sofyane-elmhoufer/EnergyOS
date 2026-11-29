@@ -21,6 +21,7 @@ from app.api.simulation import router as simulation_router  # noqa: E402
 from app.api.auth import router as auth_router  # noqa: E402
 from app.api.projects import router as projects_router  # noqa: E402
 from app.api.users import router as users_router  # noqa: E402
+from app.api.crm import router as crm_router  # noqa: E402
 from app.auth import require_roles  # noqa: E402
 from app.roles import ADMIN, TECHNICIEN  # noqa: E402
 from fastapi import Depends  # noqa: E402
@@ -44,11 +45,17 @@ app.include_router(simulation_router)
 app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(projects_router)
+app.include_router(crm_router)
 
 # Premier administrateur créé automatiquement depuis backend/.env s'il n'en existe aucun.
 from app.services.user_store import ensure_initial_admin  # noqa: E402
 
 ensure_initial_admin(logger)
+
+# Comptes et dossiers d'exemple (tests, soutenance) : seulement si renseignés dans backend/.env.
+from app.services.demo_seed import ensure_demo  # noqa: E402
+
+ensure_demo(logger)
 
 # Ordre : le dernier ajouté s'exécute en premier.
 app.middleware("http")(security.security_middleware)

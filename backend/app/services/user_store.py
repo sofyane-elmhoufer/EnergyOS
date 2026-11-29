@@ -73,6 +73,55 @@ CREATE TABLE IF NOT EXISTS audit_log (
     details TEXT NOT NULL DEFAULT '',
     ip TEXT NOT NULL DEFAULT ''
 );
+CREATE TABLE IF NOT EXISTS interventions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    scheduled_at TEXT NOT NULL,
+    technician_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'planned',
+    address TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
+    client_confirmed INTEGER NOT NULL DEFAULT 0,
+    report TEXT NOT NULL DEFAULT '',
+    findings_json TEXT NOT NULL DEFAULT '{}',
+    ticket_id INTEGER,
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    done_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_interventions_project ON interventions(project_id);
+CREATE INDEX IF NOT EXISTS idx_interventions_tech ON interventions(technician_id);
+CREATE TABLE IF NOT EXISTS interactions (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    author_id INTEGER,
+    author_name TEXT NOT NULL DEFAULT '',
+    author_role TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    next_action_at TEXT,
+    next_action_done INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_interactions_project ON interactions(project_id);
+CREATE TABLE IF NOT EXISTS tickets (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    urgent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    resolved_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_tickets_project ON tickets(project_id);
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+);
 """
 AUDIT_KEEP = 5000  # nombre d'événements conservés dans le journal
 
@@ -85,6 +134,10 @@ MIGRATIONS = {
         "visit_at": "TEXT",
         "report": "TEXT NOT NULL DEFAULT ''",
         "installed_at": "TEXT",
+        # Demande d'étude gratuite envoyée par le client (téléphone, créneaux souhaités, message).
+        "study_requested_at": "TEXT",
+        "study_request_json": "TEXT NOT NULL DEFAULT '{}'",
+        "won_at": "TEXT",
     },
 }
 
@@ -288,7 +341,7 @@ def delete_session(token: str) -> None:
 PROJECT_SELECT = """
 SELECT p.id, p.reference, p.request_json, p.summary_json, p.status, p.note, p.created_at, p.updated_at,
        p.technician_id, t.name AS technician_name, t.phone AS technician_phone,
-       p.site_address, p.visit_at, p.report, p.installed_at,
+       p.site_address, p.visit_at, p.report, p.installed_at, p.study_requested_at, p.study_request_json, p.won_at,
        u.id AS client_id, u.name AS client_name, u.email AS client_email, u.phone AS client_phone,
        u.company AS client_company, u.address AS client_address
 FROM projects p
@@ -301,6 +354,7 @@ def _project(row: sqlite3.Row) -> dict:
     project = dict(row)
     project["request"] = json.loads(project.pop("request_json"))
     project["summary"] = json.loads(project.pop("summary_json"))
+    project["study_request"] = json.loads(project.pop("study_request_json") or "{}")
     return project
 
 
@@ -346,7 +400,8 @@ def get_project(project_id: int) -> dict | None:
 def update_project(project_id: int, **fields) -> dict | None:
     updates = {
         key: value for key, value in fields.items()
-        if key in {"status", "note", "technician_id", "site_address", "visit_at", "report", "installed_at"}
+        if key in {"status", "note", "technician_id", "site_address", "visit_at", "report", "installed_at",
+                   "study_requested_at", "study_request_json", "won_at"}
     }
     if updates:
         assignments = ", ".join(f"{key} = ?" for key in updates)

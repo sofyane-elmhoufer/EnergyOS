@@ -46,6 +46,14 @@ def login(payload: LoginRequest, request: Request):
         user_store.add_audit("auth.failed", None, payload.email.strip().lower()[:120], "Connexion refusée", ip)
         # Même message que l'e-mail existe ou non : on ne révèle pas quels comptes existent.
         raise HTTPException(401, "E-mail ou mot de passe incorrect.")
+    if payload.role and payload.role != user["role"]:
+        # Bons identifiants mais mauvais formulaire / profil : on oriente sans ouvrir de session.
+        user_store.add_audit("auth.failed", None, user["email"], f"Profil demandé : {ROLE_LABELS[payload.role]}", ip)
+        if user["role"] == CLIENT:
+            raise HTTPException(403, "Ce compte est un compte client : utilisez le formulaire de connexion client.")
+        if payload.role == CLIENT:
+            raise HTTPException(403, "Ce compte appartient au personnel : utilisez le bouton « Espace staff ».")
+        raise HTTPException(403, "Le profil sélectionné ne correspond pas à ce compte.")
     user_store.add_audit("auth.login", user, user["email"], "Connexion", ip)
     return _session_response(user)
 

@@ -17,6 +17,10 @@ export type Project = {
   visit_at: string | null;
   report: string;
   installed_at: string | null;
+  won_at?: string | null;
+  // Demande d'étude gratuite du client
+  study_requested_at?: string | null;
+  study_request?: { phone?: string; site_address?: string; preferred_slots?: string; message?: string };
   client_address?: string;
   client_id: number;
   client_name: string;

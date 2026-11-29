@@ -51,7 +51,9 @@ POST_ALLOWLIST = {
 
 # Comptes et dossiers clients : écriture autorisée (POST / PATCH / DELETE), mais chaque route
 # vérifie elle-même l'identité et le profil de l'utilisateur (voir app/auth.py).
-ACCOUNT_WRITE_PREFIXES = ("/api/auth/", "/api/users", "/api/projects")
+ACCOUNT_WRITE_PREFIXES = (
+    "/api/auth/", "/api/users", "/api/projects", "/api/interventions", "/api/interactions", "/api/tickets", "/api/admin/",
+)
 ACCOUNT_WRITE_METHODS = ("POST", "PATCH", "DELETE")
 
 SECURITY_HEADERS = {
@@ -76,11 +78,11 @@ class RateLimiter:
         self._hits: dict[tuple[str, str], deque[float]] = defaultdict(deque)
         self._lock = threading.Lock()
 
-    def check(self, key: str, bucket: str, limit: int) -> bool:
+    def check(self, key: str, bucket: str, limit: int, window_s: float = 60) -> bool:
         now = time.monotonic()
         with self._lock:
             hits = self._hits[(bucket, key)]
-            while hits and now - hits[0] > 60:
+            while hits and now - hits[0] > window_s:
                 hits.popleft()
             if len(hits) >= limit:
                 return False
@@ -102,6 +104,19 @@ def agent_rate_limit(request: Request) -> None:
     """Dépendance FastAPI : protège la clé API Groq contre l'abus (coût / quota)."""
     if not rate_limiter.check(client_ip(request), "agent", AGENT_RATE_PER_MINUTE):
         raise HTTPException(429, "Trop de questions envoyées. Réessaie dans une minute.")
+
+
+CLIENT_AI_PER_DAY = env_int("ENSA_CLIENT_AI_PER_DAY", 5)
+
+
+def client_daily_ai_limit(user_id: int) -> None:
+    """Questions à l'agent IA de la démo ENSA : quota par compte client sur 24 h (protège le quota Groq)."""
+    if not rate_limiter.check(str(user_id), "agent-day", CLIENT_AI_PER_DAY, window_s=24 * 3600):
+        raise HTTPException(
+            429,
+            f"Vous avez utilisé vos {CLIENT_AI_PER_DAY} questions de démonstration pour aujourd'hui. "
+            "Réessayez demain, ou contactez-nous pour une démonstration complète.",
+        )
 
 
 def email_rate_limit(request: Request) -> None:

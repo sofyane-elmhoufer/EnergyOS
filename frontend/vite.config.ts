@@ -26,7 +26,14 @@ export default defineConfig({
       // Comptes, profils et dossiers clients
       "^/api/auth/(login|register|logout|me|password|roles)$": backend,
       "^/api/users(/technicians|/clients|/audit|/\\d+|/\\d+/(logout|overview))?(\\?.*)?$": backend,
-      "^/api/projects(/mine(/\\d+)?|/\\d+)?$": backend,
+      "^/api/projects(/mine(/\\d+(/study-request)?)?|/\\d+(/(detail|interactions|interventions))?)?$": backend,
+      // Suivi client : espace client, interventions, échanges, relances, assistance, finances
+      "^/api/client/space$": backend,
+      "^/api/interventions(/\\d+(/confirm)?)?$": backend,
+      "^/api/interactions/\\d+$": backend,
+      "^/api/followups$": backend,
+      "^/api/tickets(/\\d+)?$": backend,
+      "^/api/admin/(finance|costs|performance)$": backend,
     },
   },
 });

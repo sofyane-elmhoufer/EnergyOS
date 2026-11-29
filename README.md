@@ -65,6 +65,19 @@ Pour une demonstration, `backend/scripts/seed_demo_accounts.py` cree un compte p
 - **Tarif ONEE** : grille residentielle officielle, progressive jusqu'a 150 kWh/mois puis selective (toute la consommation au prix de la tranche atteinte), TVA 18 %, redevances fixes ignorees.
 - **Agent IA** : l'offre gratuite Groq autorise 200 000 tokens par 24 h glissantes, soit une vingtaine de questions (environ 8 000 tokens par question). Au-dela, l'interface affiche un message clair. `GROQ_REASONING_EFFORT` (low / medium / high) regle le compromis precision / consommation ; `low` s'est trompe pendant les tests.
 
+## Profils et parcours client
+
+- **Accueil** : connexion client, « Visiter sans compte », et bouton **Espace staff** (liste deroulante Administrateur / Commercial / Technicien + e-mail + mot de passe). Le serveur refuse un profil qui ne correspond pas au compte.
+- **Invite** : demonstration ENSA Fes (vitrine : etude, analyses, alertes, previsions, exemples de l'agent IA) et simulation ; invitation a creer un compte.
+- **Client** : simulations enregistrees, demande d'etude gratuite, confirmation des rendez-vous, signalement d'un probleme, suivi du projet etape par etape, conseiller IA, agent IA de la demo (5 questions / jour, `ENSA_CLIENT_AI_PER_DAY`).
+- **Commercial** : fiche dossier (journal des appels / e-mails / notes avec relances, planification des interventions et consignes pour le technicien, assistance), agenda de l'equipe, relances, demandes d'assistance.
+- **Technicien** : interventions (etude gratuite, installation, depannage), releve d'etude, compte rendu, historique du client, note au commercial.
+- **Administrateur** : tout, plus comptes utilisateurs, journal d'activite, compte de resultat (P&L) sur les dossiers signes avec couts reglables, avancement de l'equipe.
+
+## Comptes d'exemple (tests et soutenance)
+
+Renseigner dans `backend/.env` les variables `ENSA_DEMO_<PROFIL>_EMAIL` / `ENSA_DEMO_<PROFIL>_PASSWORD` (profils `ADMIN`, `COMMERCIAL`, `TECHNICIEN`, `CLIENT`, voir `backend/.env.example`) : les comptes sont crees au demarrage du serveur s'ils n'existent pas. Avec `ENSA_DEMO_DATA=true`, trois dossiers d'exemple sont ajoutes une seule fois (demande d'etude, etude planifiee, installation realisee avec une demande d'assistance). Partager ces identifiants en prive et ne jamais les definir sur un serveur public.
+
 ## Tests
 
 Depuis la racine :
@@ -75,6 +88,8 @@ Depuis la racine :
 & ./backend/.venv/Scripts/python.exe backend/tests/test_agent_offline.py
 & ./backend/.venv/Scripts/python.exe backend/tests/test_email_offline.py
 & ./backend/.venv/Scripts/python.exe backend/tests/test_accounts_offline.py
+& ./backend/.venv/Scripts/python.exe backend/tests/test_crm_offline.py
+& ./backend/.venv/Scripts/python.exe backend/tests/test_demo_seed_offline.py
 ```
 
 Ces tests n'utilisent ni Groq ni de vrai serveur e-mail. `backend/tests/live_agent_check.py` interroge le vrai agent (serveur lance) et compare ses reponses aux calculs pandas : il consomme environ 100 000 tokens, a lancer seulement quand le quota le permet.

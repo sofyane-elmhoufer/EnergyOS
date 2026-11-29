@@ -16,9 +16,9 @@ from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
 from app.auth import current_user, require_roles
-from app.roles import ADMIN, TECHNICIEN
+from app.roles import ADMIN, CLIENT, TECHNICIEN
 from app.schemas import SimulationRequest
-from app.security import agent_rate_limit
+from app.security import agent_rate_limit, client_daily_ai_limit
 from app.services import simulation_service
 from app.services.energy_service import MANUAL, get_active_dataset_path, load_active_dataset
 from app.services.insights_service import SLOTS, waste_steps
@@ -495,8 +495,11 @@ def unsupported_numbers(reply: str, sources: str) -> list[str]:
 # ---------------------------------------------------------------------------
 
 # `def` (et non `async def`) : FastAPI l'exécute dans un thread, donc il ne bloque pas les autres pages.
-@router.post("/chat", dependencies=[Depends(require_roles(TECHNICIEN, ADMIN))])
-def ask_agent(request: ChatRequest):
+@router.post("/chat")
+def ask_agent(request: ChatRequest, user: dict = Depends(current_user)):
+    # Démo ENSA : tout compte connecté ; les clients ont un quota quotidien (les invités voient des exemples).
+    if user["role"] == CLIENT:
+        client_daily_ai_limit(user["id"])
     df, key = get_active_df()
     return ask_dataframe(request.question, df, key, request.history)
 
