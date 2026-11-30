@@ -1,0 +1,16 @@
+# Jamais dans l'image : secrets, bases locales, dépendances et projets natifs
+**/.env
+**/.env.*
+!backend/.env.example
+backend/.venv
+backend/data/app.db*
+backend/data/comptes_demo.txt
+backend/data/metadata/active.json
+**/__pycache__
+frontend/node_modules
+frontend/dist
+frontend/ios
+frontend/android
+.git
+.claude
+logs

@@ -228,7 +228,7 @@ function Results({ estimate, request, client, reference, mail, saved }: {
             </p>
             <p className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-sm text-blue-100">
               <span className="inline-flex items-center gap-2"><Mail size={14} /> {COMPANY.email}</span>
-              <span className="inline-flex items-center gap-2"><Phone size={14} /> {COMPANY.phone}</span>
+              {COMPANY.phone && <span className="inline-flex items-center gap-2"><Phone size={14} /> {COMPANY.phone}</span>}
             </p>
           </div>
           <div className="flex flex-wrap gap-3">

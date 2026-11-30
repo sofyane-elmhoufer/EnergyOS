@@ -1,13 +1,13 @@
 // Types partagés et coordonnées de l'Espace Client.
 
-// TODO équipe : remplacer par les vraies coordonnées commerciales.
-// Elles apparaissent sur la page (bouton « Nous contacter ») et sur le devis PDF.
+// Coordonnées affichées sur la page et le devis PDF. Modifiables au moment du build
+// (VITE_CONTACT_EMAIL, VITE_CONTACT_PHONE) sans toucher au code ; le téléphone n'est affiché que s'il est renseigné.
 export const COMPANY = {
   name: "ENSA EnergyOS",
   tagline: "Smart Campus Energy Management",
   address: "ENSA Fès, Route d'Imouzzer, Fès, Maroc",
-  email: "contact@ensa-energyos.example",
-  phone: "+212 5 00 00 00 00",
+  email: (import.meta.env.VITE_CONTACT_EMAIL as string | undefined) || "energyos.inc@gmail.com",
+  phone: (import.meta.env.VITE_CONTACT_PHONE as string | undefined) || "",
 };
 
 export type BuildingType = {

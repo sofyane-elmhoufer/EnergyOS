@@ -1,7 +1,7 @@
 """
 Suivi commercial et terrain : interventions (étude gratuite, installation, dépannage),
 échanges avec le client (appels, e-mails, notes, relances), demandes d'assistance (SAV)
-et réglages financiers. Même base SQLite que les comptes (voir user_store.py).
+et réglages financiers. Même base que les comptes, SQLite ou PostgreSQL (voir user_store.py).
 Toutes les requêtes SQL sont paramétrées ; les noms de colonnes viennent de listes fixes.
 """
 
@@ -45,11 +45,12 @@ def create_intervention(project_id: int, kind: str, scheduled_at: str, technicia
     with connect() as conn:
         cursor = conn.execute(
             "INSERT INTO interventions (project_id, kind, scheduled_at, technician_id, address, instructions, ticket_id, "
-            "created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (project_id, kind, scheduled_at, technician_id, address.strip(), instructions.strip(), ticket_id,
              created_by, stamp, stamp),
         )
-        return _intervention(conn.execute(INTERVENTION_SELECT + " WHERE i.id = ?", (cursor.lastrowid,)).fetchone())
+        new_id = cursor.fetchone()[0]
+        return _intervention(conn.execute(INTERVENTION_SELECT + " WHERE i.id = ?", (new_id,)).fetchone())
 
 
 def get_intervention(intervention_id: int) -> dict | None:
@@ -99,11 +100,12 @@ def add_interaction(project_id: int, author: dict | None, kind: str, summary: st
     with connect() as conn:
         cursor = conn.execute(
             "INSERT INTO interactions (project_id, author_id, author_name, author_role, kind, summary, next_action_at, created_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
             (project_id, author["id"] if author else None, author["name"] if author else "",
              author["role"] if author else "", kind, summary.strip()[:2000], next_action_at or None, now()),
         )
-        row = conn.execute("SELECT * FROM interactions WHERE id = ?", (cursor.lastrowid,)).fetchone()
+        new_id = cursor.fetchone()[0]
+        row = conn.execute("SELECT * FROM interactions WHERE id = ?", (new_id,)).fetchone()
     return _interaction(row)
 
 
@@ -147,8 +149,8 @@ def interaction_stats() -> list[dict]:
     """Nombre d'échanges par auteur (avancement de l'équipe)."""
     with connect() as conn:
         rows = conn.execute(
-            "SELECT author_id, author_name, author_role, COUNT(*) AS total, "
-            "SUM(kind IN ('call_out', 'call_in')) AS calls FROM interactions "
+            "SELECT author_id, MAX(author_name) AS author_name, MAX(author_role) AS author_role, COUNT(*) AS total, "
+            "SUM(CASE WHEN kind IN ('call_out', 'call_in') THEN 1 ELSE 0 END) AS calls FROM interactions "
             "WHERE author_id IS NOT NULL AND kind != 'system' GROUP BY author_id"
         ).fetchall()
     return [dict(row) for row in rows]
@@ -173,10 +175,12 @@ def create_ticket(project_id: int, subject: str, description: str, urgent: bool)
     stamp = now()
     with connect() as conn:
         cursor = conn.execute(
-            "INSERT INTO tickets (project_id, subject, description, urgent, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO tickets (project_id, subject, description, urgent, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
             (project_id, subject.strip(), description.strip(), int(urgent), stamp, stamp),
         )
-        return _ticket(conn.execute(TICKET_SELECT + " WHERE k.id = ?", (cursor.lastrowid,)).fetchone())
+        new_id = cursor.fetchone()[0]
+        return _ticket(conn.execute(TICKET_SELECT + " WHERE k.id = ?", (new_id,)).fetchone())
 
 
 def get_ticket(ticket_id: int) -> dict | None:

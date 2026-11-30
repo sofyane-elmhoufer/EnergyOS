@@ -92,7 +92,7 @@ async def unexpected_error_handler(request: Request, exc: Exception):
     return JSONResponse(status_code=500, content={"detail": "Erreur interne du serveur."})
 
 
-@app.get("/")
+@app.get("/api/health")
 def home():
     return {
         "application": "ENSA EnergyOS",
@@ -138,3 +138,31 @@ def get_kpis():
     from app.services.energy_service import calculate_kpis, load_active_dataset
 
     return calculate_kpis(load_active_dataset())
+
+
+# --- Site web compilé (production) ---------------------------------------------
+# En production, FastAPI sert aussi le frontend compilé (frontend/dist) : un seul service, même origine,
+# donc pas de CORS. En développement (dist absent), Vite sert le site et « / » renvoie l'état de l'API.
+import os as _os  # noqa: E402
+
+from fastapi import HTTPException as _HTTPException  # noqa: E402
+from fastapi.responses import FileResponse  # noqa: E402
+from fastapi.staticfiles import StaticFiles  # noqa: E402
+
+FRONTEND_DIST = Path(_os.getenv("ENSA_FRONTEND_DIST") or Path(__file__).resolve().parents[2] / "frontend" / "dist").resolve()
+
+if (FRONTEND_DIST / "index.html").is_file():
+    if (FRONTEND_DIST / "assets").is_dir():
+        app.mount("/assets", StaticFiles(directory=FRONTEND_DIST / "assets"), name="assets")
+
+    @app.get("/{full_path:path}", include_in_schema=False)
+    def frontend(full_path: str):
+        if full_path.startswith("api/") or full_path == "api":
+            raise _HTTPException(404, "Route introuvable.")
+        candidate = (FRONTEND_DIST / full_path).resolve()
+        # Fichier existant du site (favicon…) et jamais en dehors de dist (pas de traversée de répertoires).
+        if full_path and candidate.is_file() and candidate.is_relative_to(FRONTEND_DIST):
+            return FileResponse(candidate)
+        return FileResponse(FRONTEND_DIST / "index.html")
+else:
+    app.get("/")(home)

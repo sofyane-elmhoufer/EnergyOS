@@ -1,17 +1,24 @@
 """
 Envoi du devis PDF par e-mail (Espace Client).
 
-Configuration dans backend/.env (voir .env.example) :
-    SMTP_HOST, SMTP_PORT, SMTP_SECURITY (starttls | ssl | none), SMTP_USER, SMTP_PASSWORD, SMTP_FROM
-Tant que SMTP_HOST est vide, l'envoi est désactivé (503) et le reste du site fonctionne normalement.
+Deux façons d'envoyer (backend/.env ou variables d'environnement de l'hébergeur) :
+- Brevo, API HTTPS (prioritaire si BREVO_API_KEY est défini) : nécessaire chez les hébergeurs gratuits
+  qui bloquent les ports SMTP (Render gratuit). BREVO_API_KEY, BREVO_SENDER_EMAIL (expéditeur validé dans Brevo).
+- SMTP (ex : Gmail en local) : SMTP_HOST, SMTP_PORT, SMTP_SECURITY (starttls | ssl | none), SMTP_USER,
+  SMTP_PASSWORD, SMTP_FROM.
+Sans aucune configuration, l'envoi est désactivé (503) et le reste du site fonctionne normalement.
 """
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import os
 import smtplib
 import ssl
+import urllib.error
+import urllib.request
 from email.message import EmailMessage
 from email.utils import formataddr
 
@@ -23,8 +30,19 @@ COMPANY_NAME = "ENSA EnergyOS"
 NOT_CONFIGURED = "L'envoi par e-mail n'est pas encore configuré sur le serveur."
 
 
+BREVO_API_URL_DEFAULT = "https://api.brevo.com/v3/smtp/email"
+
+
+def _brevo_key() -> str:
+    return os.getenv("BREVO_API_KEY", "").strip()
+
+
 def is_configured() -> bool:
-    return bool(os.getenv("SMTP_HOST"))
+    return bool(_brevo_key() or os.getenv("SMTP_HOST"))
+
+
+def _sender_email() -> str:
+    return (os.getenv("BREVO_SENDER_EMAIL") if _brevo_key() else None) or os.getenv("SMTP_FROM") or os.getenv("SMTP_USER") or ""
 
 
 def _fmt(value: float | None, digits: int = 2) -> str:
@@ -46,7 +64,7 @@ def _payback(months: float | None) -> str:
 
 
 def build_message(to_email: str, client_name: str, reference: str, estimate: dict, pdf_bytes: bytes) -> EmailMessage:
-    sender = os.getenv("SMTP_FROM") or os.getenv("SMTP_USER") or ""
+    sender = _sender_email()
     monthly, yearly = estimate["monthly"], estimate["yearly"]
     inputs, investment = estimate["inputs"], estimate["investment"]
     cur = estimate["currency"]
@@ -74,9 +92,42 @@ def build_message(to_email: str, client_name: str, reference: str, estimate: dic
     return message
 
 
+def _send_brevo(message: EmailMessage) -> None:
+    """Envoi par l'API HTTPS de Brevo (port 443, jamais bloqué)."""
+    payload = {
+        "sender": {"name": COMPANY_NAME, "email": _sender_email()},
+        "to": [{"email": message["To"]}],
+        "subject": str(message["Subject"]),
+        "textContent": message.get_body(("plain",)).get_content(),
+        "attachment": [
+            {"name": part.get_filename(), "content": base64.b64encode(part.get_content()).decode()}
+            for part in message.iter_attachments()
+        ],
+    }
+    request = urllib.request.Request(
+        os.getenv("BREVO_API_URL") or BREVO_API_URL_DEFAULT,
+        data=json.dumps(payload).encode(),
+        headers={"api-key": _brevo_key(), "Content-Type": "application/json", "Accept": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=20) as response:
+            if response.status >= 300:
+                raise urllib.error.HTTPError(request.full_url, response.status, "Brevo", response.headers, None)
+    except (urllib.error.URLError, OSError) as exc:
+        detail = ""
+        if isinstance(exc, urllib.error.HTTPError) and exc.fp is not None:
+            detail = exc.read()[:300].decode(errors="replace")
+        logger.error("Échec de l'envoi du devis via Brevo : %r %s", exc, detail)
+        raise HTTPException(502, "Le devis n'a pas pu être envoyé par e-mail. Réessayez plus tard.") from exc
+
+
 def send_message(message: EmailMessage) -> None:
     if not is_configured():
         raise HTTPException(503, NOT_CONFIGURED)
+    if _brevo_key():
+        _send_brevo(message)
+        return
 
     host = os.environ["SMTP_HOST"]
     security = os.getenv("SMTP_SECURITY", "starttls").lower()

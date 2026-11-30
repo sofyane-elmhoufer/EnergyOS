@@ -166,6 +166,10 @@ Get-FileHash backend/data/originals/ENSA_Fes_Comparaison_Eclairage_Complet.xlsx 
 
 L'installation sur un second PC doit etre validee avec un clone neuf, `pip install`, `npm ci`, les trois routes et les filtres. Les versions epinglees ne remplacent pas cette verification.
 
+## Deploiement
+
+Mise en ligne gratuite (Render + base PostgreSQL Neon + e-mails Brevo) : voir [DEPLOIEMENT.md](DEPLOIEMENT.md). Le `Dockerfile` compile le site et le fait servir par FastAPI (un seul service). Avec `DATABASE_URL`, les comptes sont stockes dans PostgreSQL ; sans, dans SQLite (`backend/data/app.db`).
+
 ## Collaboration
 
 Voir [CONTRIBUTING.md](CONTRIBUTING.md). `main` contient le code stable ; chaque changement passe par une branche et une Pull Request relue. Ne jamais committer de secrets, d'environnement virtuel ou de dependances installees.
