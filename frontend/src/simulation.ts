@@ -6,7 +6,7 @@ export const COMPANY = {
   name: "ENSA EnergyOS",
   tagline: "Smart Campus Energy Management",
   address: "ENSA Fès, Route d'Imouzzer, Fès, Maroc",
-  email: "contact@ensa-energyos.example",
+  email: "energyos.inc@gmail.com",
   phone: "+212 5 00 00 00 00",
 };
 

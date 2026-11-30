@@ -24,6 +24,9 @@ NOT_CONFIGURED = "L'envoi par e-mail n'est pas encore configuré sur le serveur.
 
 
 def is_configured() -> bool:
+    # Un identifiant sans mot de passe (mot de passe d'application pas encore collé) = envoi non configuré.
+    if os.getenv("SMTP_USER") and not os.getenv("SMTP_PASSWORD"):
+        return False
     return bool(os.getenv("SMTP_HOST"))
 
 
