@@ -15,6 +15,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+# backend/.env ne doit pas s'appliquer aux tests : pas de vraie base distante ni de vraies clés (IA, e-mail).
+# (setdefault : on peut lancer le test contre PostgreSQL avec DATABASE_URL=... sur la ligne de commande.)
+os.environ.setdefault("DATABASE_URL", "")
+os.environ["GROQ_API_KEY"] = ""
+os.environ["BREVO_API_KEY"] = ""
+
 received: list[bytes] = []
 
 
@@ -121,3 +127,42 @@ response = client.post("/api/simulation/send-devis", json=body)
 assert response.status_code == 503, response.text
 print("OK message clair sans configuration SMTP")
 print("\nTEST E-MAIL HORS-LIGNE RÉUSSI")
+
+
+# --- Envoi par l'API HTTPS de Brevo (hébergeurs gratuits qui bloquent SMTP) : faux serveur local
+import http.server  # noqa: E402
+import json as _json  # noqa: E402
+
+brevo_calls: list[tuple[dict, str]] = []
+
+
+class FakeBrevo(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):  # noqa: N802
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        brevo_calls.append((_json.loads(body), self.headers.get("api-key", "")))
+        self.send_response(201)
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(b'{"messageId":"<test>"}')
+
+    def log_message(self, *args):
+        pass
+
+
+brevo_server = http.server.HTTPServer(("127.0.0.1", 0), FakeBrevo)
+threading.Thread(target=brevo_server.serve_forever, daemon=True).start()
+os.environ.update(
+    BREVO_API_KEY="cle-de-test", BREVO_SENDER_EMAIL="devis@test.local",
+    BREVO_API_URL=f"http://127.0.0.1:{brevo_server.server_port}/v3/smtp/email",
+)
+security.rate_limiter = security.RateLimiter()
+response = client.post("/api/simulation/send-devis", json=body)
+assert response.status_code == 200, response.text
+payload, api_key = brevo_calls[-1]
+assert api_key == "cle-de-test"
+assert payload["to"] == [{"email": "client@test.local"}] and payload["sender"]["email"] == "devis@test.local"
+assert "DEV-20261127-A1B2C3" in payload["subject"] and "Bonjour Client Test" in payload["textContent"]
+assert payload["attachment"][0]["name"] == "Devis_DEV-20261127-A1B2C3.pdf"
+assert base64.b64decode(payload["attachment"][0]["content"]) == pdf
+brevo_server.shutdown()
+print("OK envoi via l'API Brevo (HTTPS)")

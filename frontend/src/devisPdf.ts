@@ -151,7 +151,7 @@ async function buildDevis(estimate: Estimate, client: ClientInfo, reference: str
   const offer = doc.splitTextToSize(
     `Gain net estimé sur ${investment.years} ans : ${fmt(investment.net_gain, 0)} ${cur}. `
     + "Les prix sont indicatifs ; le prix définitif sera fixé avec vous après une visite technique. "
-    + `Pour donner suite à cette simulation, contactez-nous : ${COMPANY.email} - ${COMPANY.phone}.`,
+    + `Pour donner suite à cette simulation, contactez-nous : ${[COMPANY.email, COMPANY.phone].filter(Boolean).join(" - ")}.`,
     right - margin,
   );
   doc.text(offer, margin, y);
@@ -181,7 +181,7 @@ async function buildDevis(estimate: Estimate, client: ClientInfo, reference: str
     doc.setPage(page);
     doc.setDrawColor(229, 231, 235).line(margin, pageHeight - 16, right, pageHeight - 16);
     doc.setFont("helvetica", "normal").setFontSize(7.5).setTextColor(...GRAY);
-    doc.text(`${COMPANY.name} - ${COMPANY.address} - ${COMPANY.email} - ${COMPANY.phone}`, margin, pageHeight - 11);
+    doc.text([COMPANY.name, COMPANY.address, COMPANY.email, COMPANY.phone].filter(Boolean).join(" - "), margin, pageHeight - 11);
     doc.text(
       "Document non contractuel : estimation fondée sur les informations déclarées par le client.",
       margin, pageHeight - 7,

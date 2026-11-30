@@ -11,6 +11,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+# backend/.env ne doit pas s'appliquer aux tests : pas de vraie base distante ni de vraies clés (IA, e-mail).
+# (setdefault : on peut lancer le test contre PostgreSQL avec DATABASE_URL=... sur la ligne de commande.)
+os.environ.setdefault("DATABASE_URL", "")
+os.environ["GROQ_API_KEY"] = ""
+os.environ["BREVO_API_KEY"] = ""
+
 tmp = tempfile.TemporaryDirectory()
 os.environ["ENSA_DB_PATH"] = str(Path(tmp.name) / "test.db")
 os.environ["ENSA_LOGIN_RATE_PER_MINUTE"] = "1000"

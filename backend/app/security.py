@@ -69,6 +69,13 @@ SECURITY_HEADERS = {
 }
 # La documentation Swagger (si activée) a besoin de charger ses scripts.
 DOCS_PATHS = ("/docs", "/redoc", "/openapi.json")
+# Pages du site (frontend compilé servi par FastAPI en production) : scripts et styles du site uniquement.
+# 'unsafe-inline' pour les styles : Recharts et React posent des attributs style ; aucun script en ligne.
+APP_CSP = (
+    "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; "
+    "font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; object-src 'none'; "
+    "base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
+)
 
 
 class RateLimiter:
@@ -148,8 +155,14 @@ async def security_middleware(request: Request, call_next):
         return JSONResponse(status_code=429, content={"detail": "Trop de requêtes. Réessaie dans une minute."})
 
     response = await call_next(request)
+    is_api = path.startswith("/api")
     for header, value in SECURITY_HEADERS.items():
-        if header == "Content-Security-Policy" and path.startswith(DOCS_PATHS):
-            continue
+        if header == "Content-Security-Policy":
+            if path.startswith(DOCS_PATHS):
+                continue
+            if not is_api:
+                value = APP_CSP
+        if header == "Cache-Control" and path.startswith("/assets/"):
+            value = "public, max-age=31536000, immutable"  # fichiers versionnés par Vite
         response.headers.setdefault(header, value)
     return response

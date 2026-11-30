@@ -1,8 +1,10 @@
 """
-Stockage SQLite des comptes, sessions et dossiers clients.
+Stockage des comptes, sessions et dossiers clients.
 
-Base : backend/data/app.db (modifiable avec ENSA_DB_PATH). Créée automatiquement
-au premier lancement ; elle n'est jamais versionnée (voir .gitignore).
+- En local et pour les tests : SQLite, backend/data/app.db (modifiable avec ENSA_DB_PATH),
+  créée automatiquement et jamais versionnée (voir .gitignore).
+- En production : PostgreSQL si DATABASE_URL est défini (par exemple une base Neon gratuite),
+  car le disque des hébergeurs gratuits est effacé à chaque redémarrage.
 
 Sécurité :
 - mots de passe hachés avec scrypt (sel aléatoire, comparaison en temps constant) ;
@@ -125,6 +127,101 @@ CREATE TABLE IF NOT EXISTS app_settings (
 """
 AUDIT_KEEP = 5000  # nombre d'événements conservés dans le journal
 
+# Même schéma pour PostgreSQL (types et clés auto-incrémentées adaptés).
+PG_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS users (
+        id SERIAL PRIMARY KEY,
+        email TEXT NOT NULL UNIQUE,
+        name TEXT NOT NULL,
+        role TEXT NOT NULL,
+        password_hash TEXT NOT NULL,
+        phone TEXT NOT NULL DEFAULT '',
+        company TEXT NOT NULL DEFAULT '',
+        active INTEGER NOT NULL DEFAULT 1,
+        created_at TEXT NOT NULL,
+        last_login_at TEXT
+    )""",
+    """CREATE TABLE IF NOT EXISTS sessions (
+        token_hash TEXT PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        created_at TEXT NOT NULL,
+        expires_at TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id)",
+    """CREATE TABLE IF NOT EXISTS projects (
+        id SERIAL PRIMARY KEY,
+        user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        reference TEXT NOT NULL UNIQUE,
+        request_json TEXT NOT NULL,
+        summary_json TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'new',
+        technician_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+    )""",
+    "CREATE INDEX IF NOT EXISTS idx_projects_user ON projects(user_id)",
+    """CREATE TABLE IF NOT EXISTS audit_log (
+        id SERIAL PRIMARY KEY,
+        created_at TEXT NOT NULL,
+        actor_id INTEGER,
+        actor_name TEXT NOT NULL DEFAULT '',
+        action TEXT NOT NULL,
+        target TEXT NOT NULL DEFAULT '',
+        details TEXT NOT NULL DEFAULT '',
+        ip TEXT NOT NULL DEFAULT ''
+    )""",
+    """CREATE TABLE IF NOT EXISTS interventions (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    scheduled_at TEXT NOT NULL,
+    technician_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    status TEXT NOT NULL DEFAULT 'planned',
+    address TEXT NOT NULL DEFAULT '',
+    instructions TEXT NOT NULL DEFAULT '',
+    client_confirmed INTEGER NOT NULL DEFAULT 0,
+    report TEXT NOT NULL DEFAULT '',
+    findings_json TEXT NOT NULL DEFAULT '{}',
+    ticket_id INTEGER,
+    created_by INTEGER,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    done_at TEXT
+)""",
+    """CREATE INDEX IF NOT EXISTS idx_interventions_project ON interventions(project_id)""",
+    """CREATE INDEX IF NOT EXISTS idx_interventions_tech ON interventions(technician_id)""",
+    """CREATE TABLE IF NOT EXISTS interactions (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    author_id INTEGER,
+    author_name TEXT NOT NULL DEFAULT '',
+    author_role TEXT NOT NULL DEFAULT '',
+    kind TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    next_action_at TEXT,
+    next_action_done INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+)""",
+    """CREATE INDEX IF NOT EXISTS idx_interactions_project ON interactions(project_id)""",
+    """CREATE TABLE IF NOT EXISTS tickets (
+    id SERIAL PRIMARY KEY,
+    project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+    subject TEXT NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    urgent INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    resolved_at TEXT
+)""",
+    """CREATE INDEX IF NOT EXISTS idx_tickets_project ON tickets(project_id)""",
+    """CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+)""",
+]
+
 
 # Colonnes ajoutées après la première version : ajoutées aux bases existantes au démarrage.
 MIGRATIONS = {
@@ -150,6 +247,67 @@ def _migrate(conn: sqlite3.Connection) -> None:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
 
 
+def database_url() -> str:
+    return os.getenv("DATABASE_URL", "").strip()
+
+
+class _Row(dict):
+    """Ligne PostgreSQL utilisable comme une ligne sqlite3 : row["colonne"], row[0], row.keys()."""
+
+    def __init__(self, names, values):
+        super().__init__(zip(names, values))
+        self._values = values
+
+    def __getitem__(self, key):
+        return self._values[key] if isinstance(key, int) else dict.__getitem__(self, key)
+
+
+def _pg_row_factory(cursor):
+    names = [column.name for column in cursor.description or []]
+    return lambda values: _Row(names, values)
+
+
+class _PgConnection:
+    """Expose l'API sqlite3 utilisée ici (execute avec « ? », fetchone, rowcount) au-dessus de psycopg."""
+
+    def __init__(self, conn):
+        self._conn = conn
+
+    def execute(self, sql: str, params=()):
+        return self._conn.execute(sql.replace("?", "%s"), tuple(params))
+
+    def commit(self):
+        self._conn.commit()
+
+    def close(self):
+        self._conn.close()
+
+
+try:  # psycopg n'est nécessaire qu'avec PostgreSQL
+    import psycopg
+
+    INTEGRITY_ERRORS: tuple[type[Exception], ...] = (sqlite3.IntegrityError, psycopg.IntegrityError)
+except ImportError:  # pragma: no cover
+    psycopg = None
+    INTEGRITY_ERRORS = (sqlite3.IntegrityError,)
+
+
+def _connect_postgres(url: str):
+    if psycopg is None:
+        raise RuntimeError("DATABASE_URL est défini mais psycopg n'est pas installé (pip install -r requirements.txt).")
+    if url not in _initialized:
+        with _init_lock:
+            if url not in _initialized:
+                with psycopg.connect(url, autocommit=True) as conn:
+                    for statement in PG_SCHEMA:
+                        conn.execute(statement)
+                    for table, columns in MIGRATIONS.items():
+                        for column, definition in columns.items():
+                            conn.execute(f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS {column} {definition}")
+                _initialized.add(url)
+    return _PgConnection(psycopg.connect(url, row_factory=_pg_row_factory, connect_timeout=10))
+
+
 def db_path() -> Path:
     return Path(os.getenv("ENSA_DB_PATH") or BACKEND_DIR / "data" / "app.db")
 
@@ -160,6 +318,15 @@ def now() -> str:
 
 @contextmanager
 def connect():
+    url = database_url()
+    if url:
+        conn = _connect_postgres(url)
+        try:
+            yield conn
+            conn.commit()
+        finally:
+            conn.close()
+        return
     path = db_path()
     key = str(path.resolve())
     if key not in _initialized:
@@ -225,12 +392,13 @@ def create_user(email: str, name: str, role: str, password: str, phone: str = ""
         try:
             cursor = conn.execute(
                 "INSERT INTO users (email, name, role, password_hash, phone, company, address, created_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (email.strip().lower(), name.strip(), role, hash_password(password), phone.strip(), company.strip(), address.strip(), now()),
             )
-        except sqlite3.IntegrityError as exc:
+            new_id = cursor.fetchone()[0]
+        except INTEGRITY_ERRORS as exc:
             raise ValueError("Un compte existe déjà avec cette adresse e-mail.") from exc
-        return public_user(conn.execute(f"SELECT {USER_FIELDS} FROM users WHERE id = ?", (cursor.lastrowid,)).fetchone())
+        return public_user(conn.execute(f"SELECT {USER_FIELDS} FROM users WHERE id = ?", (new_id,)).fetchone())
 
 
 def get_user(user_id: int) -> dict | None:
@@ -262,7 +430,7 @@ def update_user(user_id: int, **fields) -> dict | None:
             values = [int(v) if isinstance(v, bool) else (v.strip() if isinstance(v, str) else v) for v in updates.values()]
             try:
                 conn.execute(f"UPDATE users SET {assignments} WHERE id = ?", (*values, user_id))
-            except sqlite3.IntegrityError as exc:
+            except INTEGRITY_ERRORS as exc:
                 raise ValueError("Un compte existe déjà avec cette adresse e-mail.") from exc
         if password:
             conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (hash_password(password), user_id))
@@ -364,12 +532,13 @@ def create_project(user_id: int, reference: str, request: dict, summary: dict, s
         try:
             cursor = conn.execute(
                 "INSERT INTO projects (user_id, reference, request_json, summary_json, site_address, created_at, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                "VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
                 (user_id, reference, json.dumps(request), json.dumps(summary), site_address.strip(), stamp, stamp),
             )
-        except sqlite3.IntegrityError as exc:
+            new_id = cursor.fetchone()[0]
+        except INTEGRITY_ERRORS as exc:
             raise ValueError("Ce devis est déjà enregistré.") from exc
-        return _project(conn.execute(PROJECT_SELECT + " WHERE p.id = ?", (cursor.lastrowid,)).fetchone())
+        return _project(conn.execute(PROJECT_SELECT + " WHERE p.id = ?", (new_id,)).fetchone())
 
 
 def list_projects(
