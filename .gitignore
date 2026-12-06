@@ -46,3 +46,6 @@ backend/data/metadata/active.json
 # Base locale des comptes et dossiers clients (jamais versionnee)
 backend/data/app.db*
 backend/data/comptes_demo.txt
+
+# Clé de chiffrement locale (connexions Shelly)
+backend/data/secret.key

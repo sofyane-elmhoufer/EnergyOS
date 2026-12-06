@@ -357,7 +357,7 @@ export default function ClientSpace() {
       if (role === "client") {
         // Client connecté : la simulation est enregistrée dans « Mon espace » et transmise à l'équipe commerciale.
         postJSON("/api/projects/mine", { reference, simulation: request })
-          .then(() => setSaved({ state: "saved", message: "Simulation enregistrée dans « Mon espace » : notre équipe commerciale va vous contacter." }))
+          .then(() => setSaved({ state: "saved", message: "Simulation enregistrée dans votre historique (onglet « Historique ») : demandez-y une étude gratuite pour lancer votre projet." }))
           .catch((err: unknown) => setSaved({ state: "error", message: err instanceof Error ? err.message : "Enregistrement impossible." }));
       } else if (role === "guest") {
         setSaved({ state: "guest", message: "Créez un compte client (bouton « Se connecter ») pour enregistrer vos simulations et suivre votre dossier." });

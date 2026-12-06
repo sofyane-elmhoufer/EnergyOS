@@ -34,6 +34,8 @@ export default defineConfig({
       "^/api/followups$": backend,
       "^/api/tickets(/\\d+)?$": backend,
       "^/api/admin/(finance|costs|performance)$": backend,
+      // Modules Shelly du client (compte Shelly Cloud)
+      "^/api/shelly(/connect|/devices/[A-Za-z0-9_-]+/(switch|stats|baseline))?(\\?.*)?$": backend,
     },
   },
 });

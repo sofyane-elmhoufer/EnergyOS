@@ -1,5 +1,6 @@
 import { useEffect, useState, type ComponentType } from "react";
 import {
+  Plug,
   Activity, AlertTriangle, BarChart3, Bot, Briefcase, FileText, Gauge, Home, LayoutDashboard, LogIn, LogOut,
   History, Settings, ShieldCheck, UserRound, Users, Wrench, RotateCcw, SlidersHorizontal, Calculator, TrendingUp,
   CalendarDays, PiggyBank, Sparkles, ArrowRight, Building2,
@@ -28,6 +29,8 @@ import ClientsPage from './ClientsPage';
 import AuditPage from './AuditPage';
 import AdvisorPage from './AdvisorPage';
 import TechnicianVisits from './TechnicianVisits';
+import ShellyPage from './ShellyPage';
+import SimulationPage from './SimulationPage';
 import { AdminDashboard, ClientDashboard, CommercialDashboard, TechnicienDashboard } from './Dashboards';
 import ProjectsPage from './ProjectsPage';
 import UsersPage from './UsersPage';
@@ -77,6 +80,7 @@ const navigation: NavItem[] = [
   { name: "Tableau de bord", icon: Gauge, roles: ["client", ...STAFF], section: "" },
   { name: "Simulation", icon: Calculator, roles: ["guest", "client", "commercial", "admin"], section: "" },
   { name: "Mes devis", label: "Mes projets", icon: FileText, roles: ["client"], section: "" },
+  { name: "Mes Shelly", icon: Plug, roles: ["client", "admin"], section: "" },
   { name: "Conseiller IA", icon: Bot, roles: ["client"], section: "" },
   { name: "Dossiers clients", icon: Briefcase, roles: ["commercial", "admin"], section: "" },
   { name: "Agenda", label: "Agenda & relances", icon: CalendarDays, roles: ["commercial", "admin"], section: "" },
@@ -372,11 +376,12 @@ function App() {
       {current.name === "Campus" && <DataView selection={emptySelection} />}
       {current.name === "Energy Analytics" && <EnergyAnalytics />}
       {current.name === "AI Energy Agent" && <AIEnergyAgent onSignIn={() => chooseGuest(false)} />}
-      {current.name === "Simulation" && <ClientSpace />}
+      {current.name === "Simulation" && (role === "client" ? <SimulationPage /> : <ClientSpace />)}
       {current.name === "Alertes & Gaspillage" && <WasteAlerts />}
       {current.name === "Prévisions" && <Forecast />}
       {current.name === "Settings" && <SettingsPage />}
-      {current.name === "Mes devis" && <ClientProjects onSimulate={() => setPage("Simulation")} />}
+      {current.name === "Mes devis" && <ClientProjects onSimulate={() => setPage("Simulation")} onShelly={() => setPage("Mes Shelly")} />}
+      {current.name === "Mes Shelly" && <ShellyPage />}
       {current.name === "Agenda" && <AgendaPage />}
       {current.name === "Finances" && <FinancePage />}
       {current.name === "Conseiller IA" && <AdvisorPage onSimulate={() => setPage("Simulation")} />}
@@ -502,7 +507,10 @@ function App() {
           <h2 className="text-3xl font-semibold tracking-tight">{title}</h2>
         </header>
         {content}
-        <footer className="mt-10 text-center text-xs text-gray-400">EnergyOS · ENSA Fès · Simulation fondée sur des données simulées</footer>
+        <footer className="mt-10 text-center text-xs text-gray-400">
+          {current.name === "Mes Shelly" ? "EnergyOS · Données en direct de votre compte Shelly"
+            : current.section === DEMO ? "EnergyOS · ENSA Fès · Étude fondée sur des données simulées" : "EnergyOS · ENSA Fès"}
+        </footer>
       </main>
     </div>
   );

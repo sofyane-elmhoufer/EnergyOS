@@ -52,7 +52,7 @@ POST_ALLOWLIST = {
 # Comptes et dossiers clients : écriture autorisée (POST / PATCH / DELETE), mais chaque route
 # vérifie elle-même l'identité et le profil de l'utilisateur (voir app/auth.py).
 ACCOUNT_WRITE_PREFIXES = (
-    "/api/auth/", "/api/users", "/api/projects", "/api/interventions", "/api/interactions", "/api/tickets", "/api/admin/",
+    "/api/auth/", "/api/users", "/api/projects", "/api/interventions", "/api/interactions", "/api/tickets", "/api/admin/", "/api/shelly",
 )
 ACCOUNT_WRITE_METHODS = ("POST", "PATCH", "DELETE")
 

@@ -1,7 +1,7 @@
 // Espace client : mes projets (simulations enregistrées), demande d'étude gratuite, rendez-vous, assistance.
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import {
-  AlertTriangle, CalendarCheck, CalendarClock, CheckCircle2, ClipboardCheck, Download, FolderOpen, LifeBuoy, Phone, Send, Trash2,
+  AlertTriangle, CalendarCheck, Plug, CalendarClock, CheckCircle2, ClipboardCheck, Download, FolderOpen, LifeBuoy, Phone, Send, Trash2,
 } from "lucide-react";
 import { deleteJSON, getJSON, postJSON } from "./api";
 import { useAuth } from "./auth";
@@ -9,6 +9,7 @@ import { KIND_STYLE, TICKET_STATUS, shortDateTime, type ClientIntervention, type
 import { StatusBadge } from "./MySpace";
 import { day, downloadProjectDevis, type Project } from "./projects";
 import { fmt, formatPayback } from "./simulation";
+import ShellyModuleStats, { type ShellyDevice } from "./ShellyModuleStats";
 
 type ClientProject = Project & { interventions: ClientIntervention[]; tickets: Ticket[] };
 
@@ -234,7 +235,63 @@ function ProjectCard({ project, reload }: { project: ClientProject; reload: () =
   );
 }
 
-export default function ClientProjects({ onSimulate }: { onSimulate: () => void }) {
+const isPlainSimulation = (p: Project) => p.status === "new" && !p.study_requested_at;
+
+type ShellyBrief = { connected: false } | { connected: true; server: string; summary: { devices: number; on: number; online: number; power_w: number }; devices: ShellyDevice[] };
+
+function ShellyBanner({ onShelly, onOpen }: { onShelly?: () => void; onOpen: (d: ShellyDevice) => void }) {
+  const [shelly, setShelly] = useState<ShellyBrief | null>(null);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    getJSON<ShellyBrief>("/api/shelly").then(setShelly).catch((e: unknown) => setError(e instanceof Error ? e.message : ""));
+  }, []);
+  if (!shelly) return error ? <p className="text-sm text-amber-700">Shelly : {error}</p> : null;
+  return (
+    <div className={card}>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-full bg-blue-50 text-blue-600"><Plug size={18} /></span>
+          {shelly.connected ? (
+            <div>
+              <p className="font-semibold text-gray-900">Mes modules Shelly : économies réelles</p>
+              <p className="text-sm text-gray-500">{shelly.summary.devices} modules · {shelly.summary.online} en ligne · {shelly.summary.on} allumés · {Math.round(shelly.summary.power_w)} W en ce moment. Cliquez sur un module pour voir ce qu'il vous fait économiser.</p>
+            </div>
+          ) : (
+            <div>
+              <p className="font-semibold text-gray-900">Vos Shelly ne sont pas encore connectés</p>
+              <p className="text-sm text-gray-500">Reliez votre compte Shelly pour suivre vos modules réels et leurs économies.</p>
+            </div>
+          )}
+        </div>
+        {onShelly && (
+          <button type="button" onClick={onShelly} className="rounded-xl border border-gray-200 px-4 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-50">
+            {shelly.connected ? "Gérer mes Shelly" : "Connecter mes Shelly"}
+          </button>
+        )}
+      </div>
+      {shelly.connected && shelly.devices.length > 0 && (
+        <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {shelly.devices.map((d) => (
+            <button key={`${d.id}:${d.channel}`} type="button" onClick={() => onOpen(d)}
+              className="flex items-center justify-between gap-3 rounded-2xl border border-gray-100 p-4 text-left hover:border-blue-200 hover:bg-blue-50/40">
+              <span className="min-w-0">
+                <span className="block truncate font-medium text-gray-900">{d.name}</span>
+                <span className="text-xs text-gray-500">{d.online ? "En ligne" : "Hors ligne"} · {d.power_w === null ? "–" : Math.round(d.power_w)} W</span>
+              </span>
+              <span className="shrink-0 text-xs font-semibold text-blue-600">Voir l'économie →</span>
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/**
+ * mode « projects » (Mes projets) : les vrais projets — étude demandée, étude, devis, installation — et l'état des Shelly connectés.
+ * mode « history » (Simulation → Historique) : les simulations enregistrées qui ne sont pas encore devenues un projet.
+ */
+export default function ClientProjects({ onSimulate, onShelly, mode = "projects" }: { onSimulate?: () => void; onShelly?: () => void; mode?: "projects" | "history" }) {
   const [projects, setProjects] = useState<ClientProject[] | null>(null);
   const [error, setError] = useState("");
   const load = useCallback(() => {
@@ -243,21 +300,36 @@ export default function ClientProjects({ onSimulate }: { onSimulate: () => void 
       .catch((e: unknown) => setError(e instanceof Error ? e.message : "Erreur."));
   }, []);
   useEffect(load, [load]);
+  const history = mode === "history";
+  const [selected, setSelected] = useState<ShellyDevice | null>(null);
+  const shown = projects?.filter((p) => (history ? isPlainSimulation(p) : !isPlainSimulation(p))) ?? null;
+
+  if (selected) return <ShellyModuleStats device={selected} onBack={() => setSelected(null)} />;
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="flex items-center gap-2 text-sm text-gray-500"><FolderOpen size={16} className="text-blue-600" /> Vos simulations enregistrées, vos rendez-vous et vos demandes d'assistance.</p>
-        <button type="button" onClick={onSimulate} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Nouvelle simulation</button>
+        <p className="flex items-center gap-2 text-sm text-gray-500">
+          <FolderOpen size={16} className="text-blue-600" />
+          {history
+            ? "Historique de vos simulations. Demandez une étude gratuite sur l'une d'elles pour en faire un projet."
+            : "Vos projets Shelly : études, devis, installations, rendez-vous et assistance."}
+        </p>
+        {onSimulate && (
+          <button type="button" onClick={onSimulate} className="rounded-xl bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">Nouvelle simulation</button>
+        )}
       </div>
+      {!history && <ShellyBanner onShelly={onShelly} onOpen={setSelected} />}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      {projects === null && !error && <p className="text-sm text-gray-400">Chargement…</p>}
-      {projects?.length === 0 && (
+      {shown === null && !error && <p className="text-sm text-gray-400">Chargement…</p>}
+      {shown?.length === 0 && (
         <div className={`${card} text-center text-sm text-gray-500`}>
-          Aucun projet pour l'instant. Lancez une simulation : elle est enregistrée automatiquement, puis vous pourrez demander une étude gratuite.
+          {history
+            ? "Aucune simulation enregistrée. Lancez une simulation : elle apparaîtra ici automatiquement."
+            : "Aucun projet pour l'instant. Depuis Simulation → Historique, demandez une étude gratuite sur une simulation pour lancer votre projet."}
         </div>
       )}
-      {projects?.map((p) => <ProjectCard key={p.id} project={p} reload={load} />)}
+      {shown?.map((p) => <ProjectCard key={p.id} project={p} reload={load} />)}
     </div>
   );
 }

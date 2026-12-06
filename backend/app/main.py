@@ -22,6 +22,7 @@ from app.api.auth import router as auth_router  # noqa: E402
 from app.api.projects import router as projects_router  # noqa: E402
 from app.api.users import router as users_router  # noqa: E402
 from app.api.crm import router as crm_router  # noqa: E402
+from app.api.shelly import router as shelly_router  # noqa: E402
 from app.auth import require_roles  # noqa: E402
 from app.roles import ADMIN, TECHNICIEN  # noqa: E402
 from fastapi import Depends  # noqa: E402
@@ -46,6 +47,7 @@ app.include_router(auth_router)
 app.include_router(users_router)
 app.include_router(projects_router)
 app.include_router(crm_router)
+app.include_router(shelly_router)
 
 # Premier administrateur créé automatiquement depuis backend/.env s'il n'en existe aucun.
 from app.services.user_store import ensure_initial_admin  # noqa: E402
@@ -138,3 +140,27 @@ def get_kpis():
     from app.services.energy_service import calculate_kpis, load_active_dataset
 
     return calculate_kpis(load_active_dataset())
+
+
+def _start_shelly_poller() -> None:
+    """Relève les modules Shelly connectés toutes les 5 minutes : c'est l'historique réel de chaque module."""
+    import threading
+    import time as _time
+
+    from app.services import shelly_cloud
+
+    def loop() -> None:
+        while True:
+            _time.sleep(shelly_cloud.POLL_SECONDS)
+            try:
+                shelly_cloud.poll_all()
+            except Exception:  # noqa: BLE001
+                logger.exception("Relevé Shelly en erreur")
+
+    threading.Thread(target=loop, name="shelly-poller", daemon=True).start()
+
+
+import os as _os  # noqa: E402
+
+if _os.getenv("ENSA_SHELLY_POLLER", "true").lower() != "false":
+    _start_shelly_poller()
